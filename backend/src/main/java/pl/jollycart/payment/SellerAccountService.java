@@ -7,10 +7,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Account;
 import com.stripe.model.AccountLink;
+import com.stripe.model.AccountSession;
 import com.stripe.model.LoginLink;
 import com.stripe.param.AccountCreateParams;
 import com.stripe.param.AccountLinkCreateParams;
-import com.stripe.model.LoginLink;
+import com.stripe.param.AccountSessionCreateParams;
 
 import pl.jollycart.user.User;
 import pl.jollycart.user.UserRepository;
@@ -22,15 +23,18 @@ public class SellerAccountService {
     private final SellerAccountRepository sellerAccountRepository;
     private final UserRepository userRepository;
     private final String frontendUrl;
+    private final String publishableKey;
 
     public SellerAccountService(
             SellerAccountRepository sellerAccountRepository,
             UserRepository userRepository,
-            @Value("${app.frontend-url}") String frontendUrl
+            @Value("${app.frontend-url}") String frontendUrl,
+            @Value("${stripe.publishable-key:}") String publishableKey
     ) {
         this.sellerAccountRepository = sellerAccountRepository;
         this.userRepository = userRepository;
         this.frontendUrl = frontendUrl;
+        this.publishableKey = publishableKey;
     }
 
     // Zwraca adres formularza Stripe, w którym użytkownik poda dane i konto bankowe.
@@ -43,34 +47,7 @@ public class SellerAccountService {
                         new IllegalArgumentException("Użytkownik nie został znaleziony"));
 
         try {
-            SellerAccount seller = sellerAccountRepository
-                    .findByUserId(user.getId())
-                    .orElse(null);
-
-            if (seller == null) {
-                Account account = Account.create(
-                        AccountCreateParams.builder()
-                                .setType(AccountCreateParams.Type.EXPRESS)
-                                .setCountry("PL")
-                                .setEmail(user.getEmail())
-                                .setCapabilities(
-                                        AccountCreateParams.Capabilities.builder()
-                                                .setTransfers(
-                                                        AccountCreateParams.Capabilities.Transfers
-                                                                .builder()
-                                                                .setRequested(true)
-                                                                .build()
-                                                )
-                                                .build()
-                                )
-                                .putMetadata("jollycartUserId", String.valueOf(user.getId()))
-                                .build()
-                );
-
-                seller = sellerAccountRepository.save(
-                        new SellerAccount(user.getId(), account.getId())
-                );
-            }
+            SellerAccount seller = getOrCreateSeller(user);
 
             String settingsUrl = frontendUrl + "/frontend/pages/settings.html";
 
@@ -88,6 +65,95 @@ public class SellerAccountService {
         } catch (StripeException e) {
             throw new PaymentGatewayException(
                     "Nie udało się połączyć z operatorem płatności: " + e.getMessage(), e);
+        }
+    }
+
+    // Jedno konto Stripe (Express) na użytkownika - współdzielone przez oba warianty
+    // (przekierowanie na Stripe oraz formularz osadzony w aplikacji).
+    private SellerAccount getOrCreateSeller(User user) throws StripeException {
+
+        SellerAccount seller = sellerAccountRepository
+                .findByUserId(user.getId())
+                .orElse(null);
+
+        if (seller != null) {
+            return seller;
+        }
+
+        Account account = Account.create(
+                AccountCreateParams.builder()
+                        .setType(AccountCreateParams.Type.EXPRESS)
+                        .setCountry("PL")
+                        .setEmail(user.getEmail())
+                        .setCapabilities(
+                                AccountCreateParams.Capabilities.builder()
+                                        .setTransfers(
+                                                AccountCreateParams.Capabilities.Transfers
+                                                        .builder()
+                                                        .setRequested(true)
+                                                        .build()
+                                        )
+                                        .build()
+                        )
+                        .putMetadata("jollycartUserId", String.valueOf(user.getId()))
+                        .build()
+        );
+
+        return sellerAccountRepository.save(
+                new SellerAccount(user.getId(), account.getId())
+        );
+    }
+
+    // Wariant "w aplikacji": sesja dla komponentów Stripe osadzonych na stronie.
+    // mode = "onboarding" (dodanie konta) lub "manage" (zmiana danych / konta bankowego).
+    public EmbeddedSessionResponse createEmbeddedSession(String email, String mode) {
+
+        StripeConfig.assertConfigured();
+
+        if (publishableKey == null || publishableKey.isBlank()) {
+            throw new PaymentGatewayException(
+                    "Brak klucza publicznego Stripe (stripe.publishable-key).");
+        }
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Użytkownik nie został znaleziony"));
+
+        try {
+            SellerAccount seller = getOrCreateSeller(user);
+
+            AccountSessionCreateParams.Components.Builder components =
+                    AccountSessionCreateParams.Components.builder();
+
+            if ("manage".equals(mode)) {
+                components.setAccountManagement(
+                        AccountSessionCreateParams.Components.AccountManagement.builder()
+                                .setEnabled(true)
+                                .setFeatures(
+                                        AccountSessionCreateParams.Components.AccountManagement
+                                                .Features.builder()
+                                                .setExternalAccountCollection(true)
+                                                .build())
+                                .build());
+            } else {
+                components.setAccountOnboarding(
+                        AccountSessionCreateParams.Components.AccountOnboarding.builder()
+                                .setEnabled(true)
+                                .build());
+            }
+
+            AccountSession session = AccountSession.create(
+                    AccountSessionCreateParams.builder()
+                            .setAccount(seller.getStripeAccountId())
+                            .setComponents(components.build())
+                            .build()
+            );
+
+            return new EmbeddedSessionResponse(session.getClientSecret(), publishableKey);
+
+        } catch (StripeException e) {
+            throw new PaymentGatewayException(
+                    "Nie udało się otworzyć formularza konta: " + e.getMessage(), e);
         }
     }
 

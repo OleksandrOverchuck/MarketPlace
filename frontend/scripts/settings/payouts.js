@@ -1,24 +1,30 @@
 const PAYOUTS_API_BASE_URL = "http://localhost:8080";
+const CONNECT_JS_URL = "https://connect-js.stripe.com/v1.0/connect.js";
 
-// "onboarding" = dodaj / dokończ konto, "dashboard" = zmień konto
-let payoutsMode = "onboarding";
+// Stan zależny od statusu konta
+let embeddedMode = "onboarding"; // "onboarding" = dodaj / dokończ, "manage" = zmień
+let redirectMode = "onboarding"; // "onboarding" = formularz na stronie Stripe, "dashboard" = panel Stripe
 
 document.addEventListener("DOMContentLoaded", initPayouts);
 
 async function initPayouts() {
-  const button = document.getElementById("payouts-button");
+  const embeddedButton = document.getElementById("payouts-embedded-button");
+  const redirectButton = document.getElementById("payouts-redirect-button");
+  const closeButton = document.getElementById("payouts-embedded-close");
 
-  if (!button) {
+  if (!embeddedButton || !redirectButton) {
     return;
   }
 
-  button.addEventListener("click", openPayoutsLink);
+  embeddedButton.addEventListener("click", openEmbedded);
+  redirectButton.addEventListener("click", openRedirect);
+  closeButton.addEventListener("click", closeEmbedded);
 
-  // Powrót "wstecz" ze Stripe przywraca stronę z bfcache (z zablokowanym
-  // przyciskiem), więc po takim powrocie odświeżamy stan.
+  // Powrót "wstecz" ze Stripe przywraca stronę z bfcache - odświeżamy stan.
   window.addEventListener("pageshow", async (event) => {
     if (event.persisted) {
-      button.disabled = false;
+      embeddedButton.disabled = false;
+      redirectButton.disabled = false;
       showPayoutsMessage("", false);
       await refreshPayoutsStatus();
     }
@@ -43,13 +49,16 @@ async function initPayouts() {
   }
 }
 
+/* ---------------------------------------------------------------
+   STATUS
+--------------------------------------------------------------- */
+
 async function refreshPayoutsStatus() {
   const statusEl = document.getElementById("payouts-status");
-  const button = document.getElementById("payouts-button");
+  const embeddedButton = document.getElementById("payouts-embedded-button");
+  const redirectButton = document.getElementById("payouts-redirect-button");
 
   try {
-    button.disabled = false;
-
     const response = await fetch(
       `${PAYOUTS_API_BASE_URL}/api/payments/seller/status`,
       { method: "GET", credentials: "include" },
@@ -61,42 +70,55 @@ async function refreshPayoutsStatus() {
       throw new Error(data?.message || "Nie udało się sprawdzić statusu.");
     }
 
+    embeddedButton.hidden = false;
+    redirectButton.hidden = false;
+
     if (data.payoutsReady) {
-      payoutsMode = "dashboard";
+      embeddedMode = "manage";
+      redirectMode = "dashboard";
       statusEl.textContent =
         "✔ Konto do wypłat jest aktywne. Możesz włączać płatność przez JollyCart w ogłoszeniach sprzedaży.";
-      button.textContent = "Moje konto";
-      button.hidden = false;
+      embeddedButton.textContent = "Zmień konto bankowe";
+      redirectButton.textContent = "Otwórz panel Stripe";
     } else if (data.accountCreated && data.detailsSubmitted) {
-      payoutsMode = "dashboard";
+      embeddedMode = "onboarding";
+      redirectMode = "dashboard";
       statusEl.textContent =
         "Stripe weryfikuje Twoje dane. Zwykle trwa to chwilę, odśwież stronę za moment.";
-      button.hidden = true;
+      embeddedButton.hidden = true;
+      redirectButton.hidden = true;
     } else if (data.accountCreated) {
-      payoutsMode = "onboarding";
+      embeddedMode = "onboarding";
+      redirectMode = "onboarding";
       statusEl.textContent = "Konfiguracja konta nie została dokończona.";
-      button.textContent = "Dokończ konfigurację";
-      button.hidden = false;
+      embeddedButton.textContent = "Dokończ w aplikacji";
+      redirectButton.textContent = "Dokończ na stronie Stripe";
     } else {
-      payoutsMode = "onboarding";
+      embeddedMode = "onboarding";
+      redirectMode = "onboarding";
       statusEl.textContent = "Nie dodano jeszcze konta bankowego.";
-      button.textContent = "Dodaj konto bankowe";
-      button.hidden = false;
+      embeddedButton.textContent = "Dodaj konto w aplikacji";
+      redirectButton.textContent = "Dodaj konto przez Stripe";
     }
   } catch (error) {
     statusEl.textContent = error.message;
-    button.hidden = true;
+    embeddedButton.hidden = true;
+    redirectButton.hidden = true;
   }
 }
 
-async function openPayoutsLink() {
-  const button = document.getElementById("payouts-button");
+/* ---------------------------------------------------------------
+   WARIANT 1: przekierowanie na stronę Stripe
+--------------------------------------------------------------- */
+
+async function openRedirect() {
+  const button = document.getElementById("payouts-redirect-button");
 
   button.disabled = true;
   showPayoutsMessage("", false);
 
   const path =
-    payoutsMode === "dashboard"
+    redirectMode === "dashboard"
       ? "/api/payments/seller/dashboard"
       : "/api/payments/seller/onboarding";
 
@@ -118,6 +140,118 @@ async function openPayoutsLink() {
     button.disabled = false;
   }
 }
+
+/* ---------------------------------------------------------------
+   WARIANT 2: formularz Stripe osadzony w aplikacji
+--------------------------------------------------------------- */
+
+function loadConnectJs() {
+  return new Promise((resolve, reject) => {
+    if (
+      window.StripeConnect &&
+      typeof window.StripeConnect.init === "function"
+    ) {
+      resolve();
+      return;
+    }
+
+    // Stripe wywołuje StripeConnect.onLoad po załadowaniu skryptu.
+    window.StripeConnect = window.StripeConnect || {};
+    window.StripeConnect.onLoad = () => resolve();
+
+    if (!document.querySelector(`script[src="${CONNECT_JS_URL}"]`)) {
+      const script = document.createElement("script");
+      script.src = CONNECT_JS_URL;
+      script.async = true;
+      script.onerror = () =>
+        reject(new Error("Nie udało się załadować formularza Stripe."));
+      document.head.appendChild(script);
+    }
+  });
+}
+
+async function fetchEmbeddedSession(mode) {
+  const response = await fetch(
+    `${PAYOUTS_API_BASE_URL}/api/payments/seller/embedded-session?mode=${encodeURIComponent(mode)}`,
+    { method: "POST", credentials: "include" },
+  );
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok || !data?.clientSecret || !data?.publishableKey) {
+    throw new Error(data?.message || "Nie udało się otworzyć formularza.");
+  }
+
+  return data;
+}
+
+async function openEmbedded() {
+  const embeddedButton = document.getElementById("payouts-embedded-button");
+  const redirectButton = document.getElementById("payouts-redirect-button");
+  const wrapper = document.getElementById("payouts-embedded");
+  const container = document.getElementById("payouts-embedded-container");
+
+  embeddedButton.disabled = true;
+  showPayoutsMessage("", false);
+
+  const mode = embeddedMode;
+
+  try {
+    const [first] = await Promise.all([
+      fetchEmbeddedSession(mode),
+      loadConnectJs(),
+    ]);
+
+    // Pierwszy secret mamy już pobrany; przy odświeżeniu sesji pobieramy nowy.
+    let firstSecret = first.clientSecret;
+
+    const instance = window.StripeConnect.init({
+      publishableKey: first.publishableKey,
+      fetchClientSecret: async () => {
+        if (firstSecret) {
+          const secret = firstSecret;
+          firstSecret = null;
+          return secret;
+        }
+        return (await fetchEmbeddedSession(mode)).clientSecret;
+      },
+    });
+
+    const component = instance.create(
+      mode === "manage" ? "account-management" : "account-onboarding",
+    );
+
+    if (mode === "onboarding") {
+      component.setOnExit(async () => {
+        closeEmbedded();
+        await refreshPayoutsStatus();
+        showPayoutsMessage(
+          "Dane zostały wysłane do Stripe. Weryfikacja może potrwać chwilę.",
+          false,
+        );
+      });
+    }
+
+    container.innerHTML = "";
+    container.appendChild(component);
+
+    wrapper.hidden = false;
+    embeddedButton.hidden = true;
+    redirectButton.hidden = true;
+  } catch (error) {
+    showPayoutsMessage(error.message, true);
+  } finally {
+    embeddedButton.disabled = false;
+  }
+}
+
+async function closeEmbedded() {
+  document.getElementById("payouts-embedded").hidden = true;
+  document.getElementById("payouts-embedded-container").innerHTML = "";
+  await refreshPayoutsStatus();
+}
+
+/* --------------------------------------------------------------- */
 
 function showPayoutsMessage(message, isError) {
   const el = document.getElementById("payouts-message");

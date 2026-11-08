@@ -197,8 +197,9 @@
 
               <p>
                 Dodaj konto, aby w ogłoszeniach sprzedaży włączyć płatność przez
-                JollyCart. Dane podajesz bezpośrednio u operatora płatności
-                (Stripe), JollyCart nie zapisuje numeru Twojego konta.
+                JollyCart. Dane podajesz bezpośrednio operatorowi płatności
+                (Stripe), JollyCart nie zapisuje numeru Twojego konta. Możesz to
+                zrobić tutaj, w aplikacji, albo na stronie Stripe.
               </p>
             </div>
           </div>
@@ -217,11 +218,35 @@
             <button
               type="button"
               class="settings-save-button"
-              id="payouts-button"
+              id="payouts-embedded-button"
               hidden
             >
-              Dodaj konto bankowe
+              Dodaj konto w aplikacji
             </button>
+
+            <button
+              type="button"
+              class="settings-secondary-button"
+              id="payouts-redirect-button"
+              hidden
+            >
+              Dodaj konto przez Stripe
+            </button>
+          </div>
+
+          <!-- Formularz Stripe osadzony w aplikacji -->
+          <div id="payouts-embedded" class="payouts-embedded" hidden>
+            <div id="payouts-embedded-container"></div>
+
+            <div class="settings-actions">
+              <button
+                type="button"
+                class="settings-secondary-button"
+                id="payouts-embedded-close"
+              >
+                Zamknij
+              </button>
+            </div>
           </div>
         </section>
 

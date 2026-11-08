@@ -7,6 +7,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,6 +20,7 @@ public class PaymentController {
         this.sellerAccountService = sellerAccountService;
     }
 
+    // Wariant 1: przekierowanie na stronę Stripe
     @PostMapping("/onboarding")
     public ResponseEntity<Map<String, String>> startOnboarding(
             Authentication authentication
@@ -38,6 +40,18 @@ public class PaymentController {
                 Map.of("url",
                         sellerAccountService.createDashboardLink(
                                 authentication.getName()))
+        );
+    }
+
+    // Wariant 2: formularz Stripe osadzony w aplikacji (Connect embedded components)
+    @PostMapping("/embedded-session")
+    public ResponseEntity<EmbeddedSessionResponse> embeddedSession(
+            @RequestParam(defaultValue = "onboarding") String mode,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                sellerAccountService.createEmbeddedSession(
+                        authentication.getName(), mode)
         );
     }
 

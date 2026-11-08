@@ -53,7 +53,12 @@
 
   border-radius: 20px;
 
-  background: linear-gradient(135deg, #0f6b5f 0%, var(--teal) 55%, #0a4a43 100%);
+  background: linear-gradient(
+    135deg,
+    #0f6b5f 0%,
+    var(--teal) 55%,
+    #0a4a43 100%
+  );
   color: var(--white);
 
   box-shadow: 0 18px 40px rgba(9, 63, 56, 0.22);
@@ -787,4 +792,32 @@
   .settings-text-button {
     transition: none;
   }
+}
+
+.settings-secondary-button {
+  padding: 12px 20px;
+  border: 1px solid #093f38;
+  border-radius: 10px;
+  background: transparent;
+  color: #093f38;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-secondary-button:hover {
+  background: rgba(9, 63, 56, 0.08);
+}
+
+.settings-secondary-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.payouts-embedded {
+  margin-top: 20px;
+}
+
+#payouts-embedded-container {
+  min-height: 200px;
 }
