@@ -2,8 +2,10 @@ package pl.jollycart.security;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -27,14 +29,30 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private static final String FRONTEND_URL =
-            "http://localhost:5501";
+            "http://localhost:5500";
+
+    // Adresy, z ktorych frontend moze wolac API (CORS) i z ktorych przyjmujemy
+    // zadania zmieniajace dane (ochrona przed CSRF - zob. OriginCheckFilter).
+    private static final List<String> ALLOWED_ORIGINS = List.of(
+            "http://localhost:5500",
+            "http://127.0.0.1:5500"
+    );
 
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             CustomOAuth2UserService customOAuth2UserService,
-            UserRepository userRepository
+            UserRepository userRepository,
+            @Value("${app.frontend-url:}") String appFrontendUrl
     ) throws Exception {
+
+        // Dozwolone zrodla zadan zmieniajacych dane: adresy lokalne + adres aplikacji
+        // z APP_FRONTEND_URL (np. https://nazwa.azurewebsites.net w chmurze).
+        List<String> originsForCsrfCheck = new ArrayList<>(ALLOWED_ORIGINS);
+
+        if (appFrontendUrl != null && !appFrontendUrl.isBlank()) {
+            originsForCsrfCheck.add(appFrontendUrl.trim());
+        }
 
         http
                 .cors(cors -> cors
@@ -145,6 +163,13 @@ public class SecurityConfig {
                         AuthorizationFilter.class
                 )
 
+                // Ochrona przed CSRF: odrzuca POST/PUT/PATCH/DELETE na /api/**
+                // z obcego adresu (csrf.disable() wyzej wylacza tylko tokeny Springa).
+                .addFilterBefore(
+                        new OriginCheckFilter(originsForCsrfCheck),
+                        AuthorizationFilter.class
+                )
+
                 .oauth2Login(oauth2 -> oauth2
 
                         // NIE ustawiamy:
@@ -189,12 +214,7 @@ public class SecurityConfig {
         CorsConfiguration configuration =
                 new CorsConfiguration();
 
-        configuration.setAllowedOrigins(
-                List.of(
-                        "http://localhost:5501",
-                        "http://127.0.0.1:5501"
-                )
-        );
+        configuration.setAllowedOrigins(ALLOWED_ORIGINS);
 
         configuration.setAllowedMethods(
                 List.of(

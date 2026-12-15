@@ -9,6 +9,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import pl.jollycart.admin.ContentCleanupService;
 import pl.jollycart.category.Category;
 import pl.jollycart.category.CategoryRepository;
 import pl.jollycart.offer.dto.CreateOfferRequest;
@@ -27,18 +28,21 @@ public class OfferService {
     private final UserRepository userRepository;
     private final CategoryRepository categoryRepository;
     private final SellerAccountService sellerAccountService;
+    private final ContentCleanupService contentCleanupService;
 
     @Autowired
     public OfferService(
             OfferRepository offerRepository,
             UserRepository userRepository,
             CategoryRepository categoryRepository,
-            SellerAccountService sellerAccountService
+            SellerAccountService sellerAccountService,
+            ContentCleanupService contentCleanupService
     ) {
         this.offerRepository = offerRepository;
         this.userRepository = userRepository;
         this.categoryRepository = categoryRepository;
         this.sellerAccountService = sellerAccountService;
+        this.contentCleanupService = contentCleanupService;
     }
 
     // Konstruktor bez płatności (używany m.in. w testach jednostkowych).
@@ -47,7 +51,7 @@ public class OfferService {
             UserRepository userRepository,
             CategoryRepository categoryRepository
     ) {
-        this(offerRepository, userRepository, categoryRepository, null);
+        this(offerRepository, userRepository, categoryRepository, null, null);
     }
 
     /*
@@ -491,7 +495,8 @@ public class OfferService {
             String currentEmail
     ) {
 
-        Offer offer = offerRepository.findById(offerId)
+        // Blokada wiersza: kupujący nie zarezerwuje oferty w trakcie usuwania.
+        Offer offer = offerRepository.findByIdForUpdate(offerId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Oferta nie została znaleziona"
@@ -510,6 +515,7 @@ public class OfferService {
             );
         }
 
-        offerRepository.delete(offer);
+        // Usuwa też zdjęcia, aplikacje o pracę i CV (klucze obce).
+        contentCleanupService.deleteOffer(offerId);
     }
 }
