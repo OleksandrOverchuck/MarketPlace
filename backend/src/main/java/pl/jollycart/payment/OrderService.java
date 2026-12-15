@@ -471,16 +471,8 @@ public class OrderService {
     }
 
     // =====================================================================
-    //  4. ADMIN: rozstrzygnięcie sporu
+    //  4. Rozstrzygnięcie sporu (wywoływane z DisputeService)
     // =====================================================================
-
-    @Transactional(readOnly = true)
-    public List<OrderResponse> getDisputed() {
-        return orderRepository.findByStatusOrderByUpdatedAtAsc(OrderStatus.DISPUTED)
-                .stream()
-                .map(o -> toResponse(o, null))
-                .toList();
-    }
 
     @Transactional
     public OrderResponse resolveDispute(Long orderId, boolean refundBuyer) {
