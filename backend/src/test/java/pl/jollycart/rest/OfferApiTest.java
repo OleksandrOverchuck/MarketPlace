@@ -21,7 +21,9 @@ class OfferApiTest extends IntegrationTestSupport {
     void publicOfferListAndCategoriesAreAvailableWithoutLogin() throws Exception {
         mockMvc.perform(get("/api/offers"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isArray());
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20));
 
         mockMvc.perform(get("/api/offers/count"))
                 .andExpect(status().isOk());
@@ -109,11 +111,41 @@ class OfferApiTest extends IntegrationTestSupport {
 
         mockMvc.perform(get("/api/offers").param("search", "unikalny"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].title").value("Unikalny zegarek"));
+                .andExpect(jsonPath("$.items[0].title").value("Unikalny zegarek"));
 
         mockMvc.perform(get("/api/offers").param("search", "nieistniejacaFraza123"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.totalItems").value(0));
+    }
+
+    @Test
+    void offerListIsSplitIntoPages() throws Exception {
+        createUser("pages@example.com", "pages", Role.USER);
+        MockHttpSession session = login("pages@example.com");
+
+        for (int i = 1; i <= 21; i++) {
+            mockMvc.perform(post("/api/offers")
+                            .session(session)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(offerJson("Stronicowana " + i)))
+                    .andExpect(status().isCreated());
+        }
+
+        mockMvc.perform(get("/api/offers").param("search", "stronicowana"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(20))
+                .andExpect(jsonPath("$.totalItems").value(21))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        mockMvc.perform(get("/api/offers").param("search", "stronicowana").param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+
+        mockMvc.perform(get("/api/offers").param("search", "stronicowana").param("page", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.totalItems").value(21));
     }
 
     @Test

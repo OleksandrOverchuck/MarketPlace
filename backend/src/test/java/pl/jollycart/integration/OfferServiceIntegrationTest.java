@@ -48,6 +48,13 @@ class OfferServiceIntegrationTest extends IntegrationTestSupport {
                 title, "Opis " + title, new BigDecimal(price), "Kraków", type, categoryId));
     }
 
+    // Pierwsza strona wyników (do 100 ofert) - wystarcza dla danych z tych testów.
+    private List<OfferResponse> search(String text, String location, Long category,
+            OfferType type, BigDecimal minPrice, BigDecimal maxPrice) {
+        return offerService.searchOffers(
+                text, location, category, type, minPrice, maxPrice, 0, 100).items();
+    }
+
     @Test
     void createsOfferAndReadsItBack() {
         OfferResponse created = create("owner@example.com", "Rower górski", "500.00", OfferType.SALE);
@@ -73,15 +80,15 @@ class OfferServiceIntegrationTest extends IntegrationTestSupport {
         create("owner@example.com", "Naprawa roweru", "80.00", OfferType.SERVICE);
         create("owner@example.com", "Laptop", "3000.00", OfferType.SALE);
 
-        List<OfferResponse> byText = offerService.searchOffers("ROWER", null, null, null, null, null);
+        List<OfferResponse> byText = search("ROWER", null, null, null, null, null);
         assertTrue(byText.stream().anyMatch(o -> o.title().equals("Rower górski")));
         assertTrue(byText.stream().noneMatch(o -> o.title().equals("Laptop")));
 
-        List<OfferResponse> services = offerService.searchOffers(null, null, null, OfferType.SERVICE, null, null);
+        List<OfferResponse> services = search(null, null, null, OfferType.SERVICE, null, null);
         assertTrue(services.stream().allMatch(o -> o.type() == OfferType.SERVICE));
         assertTrue(services.stream().anyMatch(o -> o.title().equals("Naprawa roweru")));
 
-        List<OfferResponse> cheap = offerService.searchOffers(
+        List<OfferResponse> cheap = search(
                 null, null, null, null, new BigDecimal("100"), new BigDecimal("1000"));
         assertTrue(cheap.stream().anyMatch(o -> o.title().equals("Rower górski")));
         assertTrue(cheap.stream().noneMatch(o -> o.title().equals("Laptop")));
@@ -95,7 +102,7 @@ class OfferServiceIntegrationTest extends IntegrationTestSupport {
         other.setStatus(AccountStatus.BANNED);
         userRepository.saveAndFlush(other);
 
-        List<OfferResponse> result = offerService.searchOffers(
+        List<OfferResponse> result = search(
                 "zbanowanego", null, null, null, null, null);
 
         assertTrue(result.isEmpty());
