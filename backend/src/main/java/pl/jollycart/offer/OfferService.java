@@ -1,5 +1,8 @@
 package pl.jollycart.offer;
 
+import org.springframework.data.domain.PageRequest;
+import pl.jollycart.admin.PageResponse;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -240,13 +243,15 @@ public class OfferService {
     }
 
     @Transactional(readOnly = true)
-    public List<OfferResponse> searchOffers(
+    public PageResponse<OfferResponse> searchOffers(
         String search,
         String location,
         Long categoryId,
         OfferType type,
         BigDecimal minPrice,
-        BigDecimal maxPrice
+        BigDecimal maxPrice,
+        int page,
+        int size
     ) {
 
     // Tylko aktywne ogłoszenia użytkowników, którzy nie są zbanowani.
@@ -379,20 +384,23 @@ public class OfferService {
     }
 
     /*
-     * POBIERAMY TYLKO AKTYWNE OGŁOSZENIA
-     * I SORTUJEMY OD NAJNOWSZYCH.
+     * POBIERAMY TYLKO JEDNĄ STRONĘ AKTYWNYCH OGŁOSZEŃ (LIMIT/OFFSET w bazie),
+     * OD NAJNOWSZYCH. Drugie kryterium (id) daje stałą kolejność przy
+     * identycznej dacie, więc rekordy nie przeskakują między stronami.
      */
-    List<Offer> offers = offerRepository.findAll(
-            specification,
-            Sort.by(
-                    Sort.Direction.DESC,
-                    "createdAt"
-            )
-    );
+    int pageSize = OfferPaging.size(size);
 
-    return offers.stream()
-            .map(OfferResponse::from)
-            .toList();
+    return PageResponse.of(
+            offerRepository.findAll(
+                    specification,
+                    PageRequest.of(
+                            OfferPaging.page(page, pageSize),
+                            pageSize,
+                            Sort.by(Sort.Direction.DESC, "createdAt", "id")
+                    )
+            ),
+            OfferResponse::from
+    );
 }
 
     private String normalizeSearch(String value) {

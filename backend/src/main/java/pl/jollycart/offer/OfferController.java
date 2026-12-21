@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
+import pl.jollycart.admin.PageResponse;
 import pl.jollycart.offer.dto.CreateOfferRequest;
 import pl.jollycart.offer.dto.OfferResponse;
 import pl.jollycart.offer.dto.UpdateOfferRequest;
@@ -48,13 +49,15 @@ public class OfferController {
     }
 
     @GetMapping
-    public ResponseEntity<List<OfferResponse>> getOffers(
+    public ResponseEntity<PageResponse<OfferResponse>> getOffers(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String location,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) OfferType type,
             @RequestParam(required = false) BigDecimal minPrice,
-            @RequestParam(required = false) BigDecimal maxPrice
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
     ) {
         return ResponseEntity.ok(
                 offerService.searchOffers(
@@ -63,7 +66,9 @@ public class OfferController {
                         categoryId,
                         type,
                         minPrice,
-                        maxPrice
+                        maxPrice,
+                        page,
+                        size
                 )
         );
     }
