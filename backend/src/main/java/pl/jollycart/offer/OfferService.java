@@ -9,6 +9,11 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Fetch;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Root;
 import pl.jollycart.admin.ContentCleanupService;
 import pl.jollycart.category.Category;
 import pl.jollycart.category.CategoryRepository;
@@ -250,18 +255,24 @@ public class OfferService {
     ) {
 
     // Tylko aktywne ogłoszenia użytkowników, którzy nie są zbanowani.
+    // Autor i kategoria są pobierane tym samym zapytaniem (JOIN FETCH),
+    // żeby mapowanie na OfferResponse nie doczytywało ich osobnymi zapytaniami.
     Specification<Offer> specification =
-            (root, query, criteriaBuilder) ->
-                    criteriaBuilder.and(
-                            criteriaBuilder.equal(
-                                    root.get("status"),
-                                    OfferStatus.ACTIVE
-                            ),
-                            criteriaBuilder.equal(
-                                    root.get("user").get("status"),
-                                    AccountStatus.ACTIVE
-                            )
-                    );
+            (root, query, criteriaBuilder) -> {
+                Join<Offer, User> author =
+                        fetchAuthorAndCategory(root, query);
+
+                return criteriaBuilder.and(
+                        criteriaBuilder.equal(
+                                root.get("status"),
+                                OfferStatus.ACTIVE
+                        ),
+                        criteriaBuilder.equal(
+                                author.get("status"),
+                                AccountStatus.ACTIVE
+                        )
+                );
+            };
 
     /*
      * WYSZUKIWANIE TEKSTOWE
@@ -394,6 +405,32 @@ public class OfferService {
             .map(OfferResponse::from)
             .toList();
 }
+
+    /*
+     * JOIN FETCH relacji user i category. Zwrócony join autora jest
+     * używany także w warunku na status autora, dzięki czemu tabela users
+     * jest łączona jeden raz. Dla zapytań zliczających (count) fetch join
+     * jest niedozwolony (to samo, gdy query jest null), więc stosowany jest
+     * zwykły join.
+     */
+    @SuppressWarnings("unchecked")
+    private static Join<Offer, User> fetchAuthorAndCategory(
+            Root<Offer> root,
+            CriteriaQuery<?> query
+    ) {
+        if (query == null
+                || Long.class.equals(query.getResultType())
+                || long.class.equals(query.getResultType())) {
+            return root.join("user", JoinType.INNER);
+        }
+
+        Fetch<Offer, User> fetchedAuthor =
+                root.fetch("user", JoinType.INNER);
+        Join<Offer, User> author = (Join<Offer, User>) fetchedAuthor;
+        root.fetch("category", JoinType.INNER);
+
+        return author;
+    }
 
     private String normalizeSearch(String value) {
         if (value == null || value.isBlank()) {
